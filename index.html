@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mud Logging Interpretation</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mu:#5f6b7a;--bd:#d9dee5;--ac:#0b6bcb;--gas:#d9822b;--oil:#2f8f5b;--bad:#c0392b;--grid:#c9d1db;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#12161b;--card:#1b2128;--tx:#e8ecf1;--mu:#9aa6b4;--bd:#2d3641;--ac:#5aa9ff;--gas:#f0a04b;--oil:#4cc38a;--bad:#ff7b6b;--grid:#37414d;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+header{padding:20px 24px 4px}h1{margin:0;font-size:22px}header p{margin:2px 0 0;color:var(--mu)}
+main{display:grid;gap:16px;padding:16px 24px 40px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));max-width:1300px;margin:auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;min-width:0}
+.card.wide{grid-column:1/-1}h2{margin:0 0 10px;font-size:16px}
+label{display:block;font-size:13px;color:var(--mu);margin:8px 0 2px}
+input,textarea{width:100%;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit}
+table{border-collapse:collapse;width:100%}th,td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--bd);font-size:14px}
+th:first-child,td:first-child{text-align:left}th{color:var(--mu);font-weight:600}
+td input{text-align:right}
+.res{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--bd)}.res:last-child{border:0}
+.res b{text-align:right}.k{color:var(--mu)}.tag{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--bg);border:1px solid var(--bd)}
+.gas{color:var(--gas)}.oil{color:var(--oil)}.err{color:var(--bad)}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--mu);font-size:11px}
+.note{font-size:12.5px;color:var(--mu);margin-top:8px}
+button{padding:7px 14px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);cursor:pointer}
+@media print{.noprint{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<header><h1>Mud Logging Interpretation Report</h1><p>Pixler ratio, Triangulation and Three-Ratio techniques &middot; enter gas readings (ppm) and results update live</p></header>
+<main>
+<section class="card">
+<h2>Well details</h2>
+<label for="well">Well</label><input id="well">
+<label for="fm">Formation</label><input id="fm">
+<label for="iv">Interval</label><input id="iv">
+<h2 style="margin-top:18px">Gas readings (ppm)</h2>
+<table><thead><tr><th></th><th>Background</th><th>Value</th><th>Increment</th></tr></thead><tbody id="gt"></tbody></table>
+<p class="note">Increment = Value − Background. All methods use the increments.</p>
+<button class="noprint" id="reset">Reset to sample data</button>
+</section>
+<section class="card"><h2>A) Pixler ratio technique</h2><div id="rp"></div></section>
+<section class="card"><h2>B) Triangulation technique</h2><div id="rt"></div></section>
+<section class="card"><h2>C) Three-ratio technique (optional)</h2><div id="rr"></div>
+<p class="note">GWR is computed as a fraction (not %), exactly as in the source workbook, and its thresholds are copied unchanged.</p></section>
+<section class="card"><h2>Pixler plot</h2><div id="cp"></div></section>
+<section class="card"><h2>Triangulation plot</h2><div id="ct"></div></section>
+<section class="card wide"><h2>Final user interpretation</h2>
+<label for="f1">1)</label><textarea id="f1" rows="1"></textarea>
+<label for="f2">2)</label><textarea id="f2" rows="1"></textarea>
+<label for="f3">3)</label><textarea id="f3" rows="1"></textarea>
+<p class="noprint"><button id="pr">Print / save as PDF</button></p></section>
+</main>
+<script>
+/*CALC*/
+const PI=22/7,L=Math.log10;
+function calc(bg,val){
+ const d=val.map((v,i)=>v-bg[i]),[c1,c2,c3,c4,c5]=d,S=d.reduce((a,b)=>a+b,0);
+ const F=[c1/c2,c1/c3,c1/c4,c1/c5];
+ const sl=[null,(L(F[1])-L(F[0])),(L(F[2])-L(F[1])),(L(F[3])-L(F[2]))];
+ const J12=(L(F[2])-L(F[0]))/2,J17=0.84948500216801;
+ const f=F[0];
+ const gor=f<2?"Non Productive Zone":f<3?"Oil with Low GOR":f<10?"Oil with moderate GOR":f<15?"Oil with High GOR":f<30?"Rich Gas":f<65?"Dry Gas":"Non Productive";
+ const prod=J12<0?"Water Bearing Zone":J12<0.3?"Good Productivity Zone":J12<0.5?"Moderate Productivity Zone":J12<J17?"Low Productivity Zone":"Tight Zone";
+ const flag=(F[1]<F[0]||F[2]<F[1]||F[3]<F[2])?"non productive or water bearing":null;
+ const k=8/20,cs=Math.cos(30*PI/180),sn=Math.sin(30*PI/180);
+ const p4=c4/S*100,p3=c3/S*100,p2=c2/S*100;
+ const n4=[[4.61936431972875+p4*cs*k,0.9-p4*sn*k],[6.92904647959312+p4*cs*k,4.9-p4*sn*k]];
+ const a4=(n4[1][1]-n4[0][1])/(n4[1][0]-n4[0][0]),b4=n4[1][1]-a4*n4[1][0];
+ const q=[[9.23872863945749-p3*cs*k,4.9-p3*sn*k],[6.92904647959312-p3*cs*k,8.9-p3*sn*k]];
+ const a3=(q[1][1]-q[0][1])/(q[1][0]-q[0][0]),b3=q[0][1]-a3*q[0][0];
+ const y2=p2*k,P1=[(y2-b4)/a4,y2],P2=[(y2-b3)/a3,y2],x3=(b3-b4)/(a4-a3),P3=[x3,a4*x3+b4];
+ const size=(Math.abs(P1[0]-P2[0])+Math.abs(P3[1]-P1[1]))/2,gas=P3[1]>P1[1];
+ const tcls=gas?(size<1.5?"Very Rich Wet Gas":size<6?"Moderate Rich Wet Gas":size<10?"Gas with low CGR":"Dry Gas")
+  :(size<1.25?"High GOR Oil":size<4?"Moderate to High GOR Oil":size<5.5?"Moderate to Low GOR Oil":"Low GOR");
+ const gwr=(S-c1)/S,lhr=(c1+c2)/(c3+c4+c5),ocq=(c4+c5)/c3;
+ const gc=gwr<0.5?"Light Dry Gas":gwr<40?"Medium Gravity Oil":"Residual Oil";
+ const lc=lhr>100?"Light Dry Gas":lhr>17.5?"Medium Density Gas":lhr>10?"Light Oil & Gas":lhr>5?"Medium Gravity Oil":"Residual Oil";
+ const oc=ocq<0.1?"Light Dry Gas":ocq<0.5?"Medium Density Gas":ocq<1?"Light Oil & Gas":ocq<2?"Medium Gravity Oil":"Residual Oil";
+ return{d,F,sl,J12,gor,prod,flag,P:[P1,P2,P3],a3,a4,b3,b4,y2,size,gas,tcls,gwr,gc,lhr,lc,ocq,oc};
+}
+/*END*/
+const BG=[2000,1000,2000,1000,500],VAL=[940000,53000,15000,12000,4500];
+const $=id=>document.getElementById(id),fx=(v,n=3)=>isFinite(v)?(+v.toFixed(n)).toLocaleString():"n/a";
+const row=(k,v)=>`<div class="res"><span class="k">${k}</span><b>${v}</b></div>`;
+function build(){
+ $("gt").innerHTML=["C1","C2","C3","C4","C5"].map((n,i)=>`<tr><td>${n}</td><td><input type="number" step="any" id="b${i}" value="${BG[i]}"></td><td><input type="number" step="any" id="v${i}" value="${VAL[i]}"></td><td id="d${i}"></td></tr>`).join("");
+ document.querySelectorAll("#gt input").forEach(e=>e.oninput=update);
+}
+function svg(w,h,s){return`<svg viewBox="0 0 ${w} ${h}" role="img">${s}</svg>`}
+function update(){
+ const bg=[0,1,2,3,4].map(i=>+$("b"+i).value),val=[0,1,2,3,4].map(i=>+$("v"+i).value);
+ const r=calc(bg,val);
+ r.d.forEach((x,i)=>$("d"+i).textContent=fx(x,0));
+ if(r.d.some(x=>!(x>0))){["rp","rt","rr","cp","ct"].forEach(i=>$(i).innerHTML='<p class="err">All increments must be greater than zero.</p>');return}
+ $("rp").innerHTML=["C1/C2","C1/C3","C1/C4","C1/C5"].map((n,i)=>row(n,fx(r.F[i]))).join("")
+  +row("Slope C1/C3 − C1/C2",fx(r.sl[1]))+row("Slope C1/C4 − C1/C3",fx(r.sl[2]))+row("Slope C1/C5 − C1/C4",fx(r.sl[3]))
+  +row("1) Fluid type",`<span class="tag">${r.gor}</span>`)+row("2) Productivity",`<span class="tag">${r.prod}</span>`)
+  +row("3) Water / non-productive check",r.flag?`<span class="tag err">${r.flag}</span>`:"No flag");
+ $("rt").innerHTML=row("1) Zone",`<span class="tag ${r.gas?"gas":"oil"}">${r.gas?"Expected Gas Zone":"Expected Oil Zone"}</span>`)
+  +row("2) Class",`<span class="tag">${r.tcls}</span>`)+row("Triangle size",fx(r.size));
+ $("rr").innerHTML=row("GWR",fx(r.gwr,4)+` &middot; <span class="tag">${r.gc}</span>`)+row("LHR",fx(r.lhr)+` &middot; <span class="tag">${r.lc}</span>`)+row("OCQ",fx(r.ocq)+` &middot; <span class="tag">${r.oc}</span>`);
+ pixler(r);tri(r);
+}
+function pixler(r){
+ const W=520,H=340,x0=60,sx=130,vals=r.F;
+ const hi=Math.max(3,Math.ceil(L(Math.max(...vals,250)))),lo=Math.min(0,Math.floor(L(Math.min(...vals))));
+ const X=i=>x0+i*sx,Y=v=>H-40-(L(v)-lo)/(hi-lo)*(H-70);
+ let s="";
+ for(let e=lo;e<=hi;e++)s+=`<line x1="${x0}" x2="${x0+3*sx}" y1="${Y(10**e)}" y2="${Y(10**e)}" stroke="var(--grid)"/><text x="${x0-8}" y="${Y(10**e)+4}" text-anchor="end">${10**e}</text>`;
+ ["C1/C2","C1/C3","C1/C4","C1/C5"].forEach((n,i)=>s+=`<text x="${X(i)}" y="${H-18}" text-anchor="middle">${n}</text>`);
+ const pl=(pts,c,l)=>`<polyline fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4" points="${pts.map(p=>X(p[0])+","+Y(p[1])).join(" ")}"/><text x="${X(3)+6}" y="${Y(pts[pts.length-1][1])+4}" fill="${c}" style="fill:${c}">${l}</text>`;
+ s+=pl([[0,2],[3,2]],"var(--bad)","Non-prod.")+pl([[0,15],[3,30]],"var(--oil)","Oil")+pl([[0,65],[1,100],[3,250]],"var(--gas)","Gas");
+ s+=`<polyline fill="none" stroke="var(--ac)" stroke-width="2.5" points="${vals.map((v,i)=>X(i)+","+Y(v)).join(" ")}"/>`+vals.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="var(--ac)"/>`).join("");
+ $("cp").innerHTML=svg(W+50,H,s)+'<p class="note">Log scale. Blue = measured ratios; dashed = non-productive, oil and gas boundary lines from the workbook.</p>';
+}
+function tri(r){
+ const W=620,H=400,X=x=>30+(x+2)*(570/26),Y=y=>H-30-y*(340/9.5),s3=Math.sqrt(3);
+ let g="",ln=(a,b,st)=>`<line x1="${X(a[0])}" y1="${Y(a[1])}" x2="${X(b[0])}" y2="${Y(b[1])}" ${st}/>`;
+ for(let k=-2;k<=11;k++){const x=k*2.30968215986437;g+=ln([x,.9],[x+4.61936,8.9],'stroke="var(--grid)"')+ln([x+4.61936,.9],[x,8.9],'stroke="var(--grid)"')}
+ const [P1,P2,P3]=r.P,c=r.gas?"var(--gas)":"var(--oil)";
+ const ext=(a,b,y0,y1)=>[[(y0-b)/a,y0],[(y1-b)/a,y1]];
+ const e4=ext(r.a4,r.b4,.9,8.9),e3=ext(r.a3,r.b3,.9,8.9);
+ const dash=`stroke="var(--mu)" stroke-dasharray="4 4"`;
+ const body=g+ln(e4[0],e4[1],dash)+ln(e3[0],e3[1],dash)+ln([0,r.y2],[23,r.y2],dash)
+  +`<polygon points="${r.P.map(p=>X(p[0])+","+Y(p[1])).join(" ")}" fill="${c}" fill-opacity=".35" stroke="${c}" stroke-width="2.5"/>`
+  +[["nC4∩C2",P1],["C2∩C3",P2],["C3∩nC4",P3]].map(([n,p])=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4" fill="${c}"/><text x="${X(p[0])+7}" y="${Y(p[1])-6}">${n}</text>`).join("");
+ $("ct").innerHTML=svg(W,H,`<defs><clipPath id="cl"><rect x="${X(0)}" y="${Y(8.9)}" width="${X(23.1)-X(0)}" height="${Y(.9)-Y(8.9)}"/></clipPath></defs><rect x="${X(0)}" y="${Y(8.9)}" width="${X(23.1)-X(0)}" height="${Y(.9)-Y(8.9)}" fill="none" stroke="var(--bd)"/><g clip-path="url(#cl)">${body}</g>`)
+  +'<p class="note">Dashed = zero lines shifted by nC4/ΣC, C3/ΣC and C2/ΣC. Apex up = gas, apex down = oil; the triangle size sets the class.</p>';
+}
+["well","fm","iv","f1","f2","f3"].forEach(i=>{const e=$(i);try{e.value=localStorage.getItem("ml_"+i)||""}catch(x){}e.oninput=()=>{try{localStorage.setItem("ml_"+i,e.value)}catch(x){}}});
+$("reset").onclick=()=>{build();update()};$("pr").onclick=()=>window.print();
+build();update();
+</script>
+</body>
+</html>
